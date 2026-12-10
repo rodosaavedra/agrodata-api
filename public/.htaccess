@@ -1,0 +1,17 @@
+<IfModule mime_module>
+    AddHandler application/x-httpd-ea-php82 .php
+</IfModule>
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # No reescribir el propio index.php
+    RewriteRule ^index\.php$ - [L]
+
+    # Respetar archivos y directorios existentes
+    RewriteCond %{REQUEST_FILENAME} -f [OR]
+    RewriteCond %{REQUEST_FILENAME} -d
+    RewriteRule ^ - [L]
+
+    # Enviar las demás solicitudes al index.php principal
+    RewriteRule ^ index.php [L]
+</IfModule>
