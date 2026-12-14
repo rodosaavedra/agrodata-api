@@ -13,6 +13,8 @@ use App\Http\Controllers\Api\UserController;
 use App\Http\Controllers\Api\VerificationRequestController;
 use App\Http\Controllers\Api\WeatherController;
 use Illuminate\Support\Facades\Route;
+// === 1) Imports nuevos arriba de routes/api.php ===
+use App\Http\Controllers\Api\PriceRangeLookupController;
 
 /* ---------- Autenticación ---------- */
 Route::prefix('auth')->group(function () {
@@ -23,6 +25,7 @@ Route::prefix('auth')->group(function () {
     Route::post('reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:5,1');
     Route::post('logout', [AuthController::class, 'logout'])->middleware('auth:sanctum');
 });
+Route::post('admin/auth/login', [Admin\AdminAuthController::class, 'login'])->middleware('throttle:10,1');
 
 /* ---------- Lectura pública (mover al grupo autenticado si se quiere cerrar) ---------- */
 Route::middleware('throttle:120,1')->group(function () {
@@ -57,6 +60,8 @@ Route::middleware('auth:sanctum')->group(function () {
 
     Route::post('road-reports', [RoadController::class, 'store'])->middleware('throttle:20,1');
     Route::post('verification-requests', [VerificationRequestController::class, 'store'])->middleware('throttle:5,1');
+
+    Route::get('price-ranges/active', [PriceRangeLookupController::class, 'active']);
 });
 
 /* ---------- Moderación y administración ---------- */
@@ -71,7 +76,7 @@ Route::middleware(['auth:sanctum', 'role:admin,moderator'])->prefix('admin')->gr
     Route::get('anomalies', [Admin\AnomalyController::class, 'index']);
     Route::patch('anomalies/{anomaly}', [Admin\AnomalyController::class, 'update']);
 
-    Route::get('audit-logs', [Admin\AuditLogController::class, 'index']);
+    Route::get('audit-logs', [Admin\AuditLogController::class, 'index']);    
 });
 
 Route::middleware(['auth:sanctum', 'role:admin'])->prefix('admin')->group(function () {
@@ -79,4 +84,41 @@ Route::middleware(['auth:sanctum', 'role:admin'])->prefix('admin')->group(functi
     Route::post('road-segments', [Admin\RoadSegmentController::class, 'store']);
     Route::patch('road-segments/{roadSegment}', [Admin\RoadSegmentController::class, 'update']);
     Route::delete('road-segments/{roadSegment}', [Admin\RoadSegmentController::class, 'destroy']);
+
+    Route::get('lookups', [Admin\LookupController::class, 'index']);
+    Route::get('products', [Admin\ProductController::class, 'index']);
+    Route::post('products', [Admin\ProductController::class, 'store']);
+    Route::patch('products/{product}', [Admin\ProductController::class, 'update']);
+    Route::patch('products/{product}/toggle', [Admin\ProductController::class, 'toggle']);
+    Route::get('price-ranges', [Admin\PriceRangeController::class, 'index']);
+    Route::post('price-ranges', [Admin\PriceRangeController::class, 'store']);
+    Route::patch('price-ranges/{priceRange}', [Admin\PriceRangeController::class, 'update']);
+    Route::delete('price-ranges/{priceRange}', [Admin\PriceRangeController::class, 'destroy']);
+
+    Route::get('lookups', [Admin\LookupController::class, 'index']);
+
+    Route::get('users', [Admin\UserController::class, 'index']);
+    Route::patch('users/{user}/block', [Admin\UserController::class, 'block']);
+    Route::patch('users/{user}/unblock', [Admin\UserController::class, 'unblock']);
 });
+
+// === 2) Login del panel admin (junto al grupo 'auth') ===
+//Route::post('admin/auth/login', [Admin\AdminAuthController::class, 'login'])->middleware('throttle:10,1');
+
+// === 3) Dentro del grupo autenticado de usuario (middleware 'auth:sanctum') ===
+//Route::get('price-ranges/active', [PriceRangeLookupController::class, 'active']);
+
+// === 4) Dentro del grupo ['auth:sanctum', 'role:admin'] prefix 'admin' ===
+/*Route::get('products', [Admin\ProductController::class, 'index']);
+Route::post('products', [Admin\ProductController::class, 'store']);
+Route::patch('products/{product}', [Admin\ProductController::class, 'update']);
+Route::patch('products/{product}/toggle', [Admin\ProductController::class, 'toggle']);
+
+Route::get('price-ranges', [Admin\PriceRangeController::class, 'index']);
+Route::post('price-ranges', [Admin\PriceRangeController::class, 'store']);
+Route::patch('price-ranges/{priceRange}', [Admin\PriceRangeController::class, 'update']);
+Route::delete('price-ranges/{priceRange}', [Admin\PriceRangeController::class, 'destroy']);*/
+
+// Dentro del grupo ['auth:sanctum', 'role:admin'] con prefix 'admin' en routes/api.php:
+//Route::get('lookups', [Admin\LookupController::class, 'index']);
+

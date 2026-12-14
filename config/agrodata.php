@@ -2,7 +2,12 @@
 
 return [
     'frontend_url' => env('FRONTEND_URL', 'http://localhost:5173'),
-
+     'price_range' => [
+        // Qué hacer si el precio queda fuera del rango vigente: 'review' (queda en revisión) | 'reject'
+        // Más adelante se moverá a la tabla de configuración editable desde el admin.
+        'out_of_range_action' => env('PRICE_OUT_OF_RANGE_ACTION', 'review'),
+    ],
+   
     // Motor de índices (todos los valores son calibrables)
     'index' => [
         'window_days' => 14,            // ventana de reportes considerados
