@@ -15,6 +15,7 @@ use App\Http\Controllers\Api\WeatherController;
 use Illuminate\Support\Facades\Route;
 // === 1) Imports nuevos arriba de routes/api.php ===
 use App\Http\Controllers\Api\PriceRangeLookupController;
+use App\Http\Controllers\Api\SolicitudProductoController;
 
 /* ---------- Autenticación ---------- */
 Route::prefix('auth')->group(function () {
@@ -62,12 +63,28 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('verification-requests', [VerificationRequestController::class, 'store'])->middleware('throttle:5,1');
 
     Route::get('price-ranges/active', [PriceRangeLookupController::class, 'active']);
+
+    // Solicitudes de nuevos productos
+    Route::get(
+        'solicitudes-productos',
+        [SolicitudProductoController::class, 'index']
+    );
+
+    Route::post(
+        'solicitudes-productos',
+        [SolicitudProductoController::class, 'store']
+    )->middleware('throttle:10,1');
+
+
 });
 
 /* ---------- Moderación y administración ---------- */
 Route::middleware(['auth:sanctum', 'role:admin,moderator'])->prefix('admin')->group(function () {
     Route::get('reports', [Admin\ReportModerationController::class, 'index']);
     Route::patch('reports/{report}', [Admin\ReportModerationController::class, 'update']);
+
+     Route::get('lookups', [Admin\LookupController::class, 'index']);
+    Route::get('products', [Admin\ProductController::class, 'index']);
 
     Route::get('verification-requests', [Admin\VerificationController::class, 'index']);
     Route::get('verification-requests/{verification}/document', [Admin\VerificationController::class, 'document']);
@@ -85,8 +102,6 @@ Route::middleware(['auth:sanctum', 'role:admin'])->prefix('admin')->group(functi
     Route::patch('road-segments/{roadSegment}', [Admin\RoadSegmentController::class, 'update']);
     Route::delete('road-segments/{roadSegment}', [Admin\RoadSegmentController::class, 'destroy']);
 
-    Route::get('lookups', [Admin\LookupController::class, 'index']);
-    Route::get('products', [Admin\ProductController::class, 'index']);
     Route::post('products', [Admin\ProductController::class, 'store']);
     Route::patch('products/{product}', [Admin\ProductController::class, 'update']);
     Route::patch('products/{product}/toggle', [Admin\ProductController::class, 'toggle']);
@@ -95,12 +110,32 @@ Route::middleware(['auth:sanctum', 'role:admin'])->prefix('admin')->group(functi
     Route::patch('price-ranges/{priceRange}', [Admin\PriceRangeController::class, 'update']);
     Route::delete('price-ranges/{priceRange}', [Admin\PriceRangeController::class, 'destroy']);
 
-    Route::get('lookups', [Admin\LookupController::class, 'index']);
-
     Route::get('users', [Admin\UserController::class, 'index']);
     Route::patch('users/{user}/block', [Admin\UserController::class, 'block']);
     Route::patch('users/{user}/unblock', [Admin\UserController::class, 'unblock']);
+
+    // Administración de solicitudes de productos
+    Route::get(
+        'solicitudes-productos',
+        [SolicitudProductoController::class, 'adminIndex']
+    );
+
+    Route::get(
+        'solicitudes-productos/{id}/usuarios',
+        [SolicitudProductoController::class, 'usuarios']
+    );
+
+    Route::patch(
+        'solicitudes-productos/{id}/estado',
+        [SolicitudProductoController::class, 'cambiarEstado']
+    );
+    
 });
+
+
+
+
+
 
 // === 2) Login del panel admin (junto al grupo 'auth') ===
 //Route::post('admin/auth/login', [Admin\AdminAuthController::class, 'login'])->middleware('throttle:10,1');

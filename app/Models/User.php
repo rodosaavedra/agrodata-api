@@ -71,4 +71,12 @@ class User extends Authenticatable
     {
         return $this->hasMany(PriceReport::class);
     }
+
+    public function solicitudesProductos(): HasMany
+    {
+        return $this->hasMany(
+            SolicitudProductoUsuario::class,
+            'user_id'
+        );
+    }
 }

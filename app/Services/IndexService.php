@@ -9,15 +9,21 @@ use Illuminate\Support\Collection;
 
 class IndexService
 {
-    /**
-     * Calcula y guarda el índice ponderado del día.
-     * $priceType: null = general (compra + venta), 'compra' o 'venta'.
-     * $scopeType: national | department | participant.
-     */
-    public function compute(Product $product, ?string $priceType = null, string $scopeType = 'national', string $scopeValue = 'all'): ?PriceIndex
-    {
+    public function compute(
+        Product $product,
+        ?string $priceType = null,
+        string $scopeType = 'national',
+        string $scopeValue = 'all'
+    ): ?PriceIndex {
         $cfg = config('agrodata.index');
         $now = now();
+
+        $keys = [
+            'product_id' => $product->id,
+            'price_type' => $priceType ?? 'general',
+            'scope_type' => $scopeType,
+            'scope_value' => $scopeValue,
+        ];
 
         $query = PriceReport::query()
             ->where('product_id', $product->id)
@@ -29,24 +35,41 @@ class IndexService
         if ($priceType) {
             $query->where('price_type', $priceType);
         }
+
         if ($scopeType === 'department') {
             $query->where('department_id', (int) $scopeValue);
         }
+
         if ($scopeType === 'participant') {
             $query->where('participant_type', $scopeValue);
         }
 
-        // Un reporte por usuario (el más reciente) para evitar inflar el índice
-        $reports = $query->orderByDesc('created_at')->get()->unique('user_id')->values();
+        $reports = $query
+            ->orderByDesc('created_at')
+            ->get()
+            ->unique('user_id')
+            ->values();
 
         if ($reports->isEmpty()) {
+            PriceIndex::where($keys)
+                ->whereDate('date', $now->toDateString())
+                ->delete();
+
             return null;
         }
 
         $items = $reports->map(function (PriceReport $r) use ($now, $cfg) {
             $ageDays = abs($r->created_at->diffInHours($now)) / 24;
             $recency = 0.5 ** ($ageDays / $cfg['half_life_days']);
-            $quality = min(2.0, max(0.2, 1 + 0.1 * ($r->validations_confirm + $r->validations_similar) - 0.2 * $r->validations_disagree));
+
+            $quality = min(
+                2.0,
+                max(
+                    0.2,
+                    1 + 0.1 * ($r->validations_confirm + $r->validations_similar)
+                    - 0.2 * $r->validations_disagree
+                )
+            );
 
             return [
                 'price' => (float) $r->price_normalized,
@@ -56,57 +79,109 @@ class IndexService
             ];
         });
 
-        // Tope de influencia: nadie aporta más de X % del peso total
         if ($items->count() >= $cfg['min_reports_for_cap']) {
             $cap = $cfg['influence_cap'] * $items->sum('w');
-            $items = $items->map(fn ($i) => [...$i, 'w' => min($i['w'], $cap)]);
+
+            $items = $items->map(
+                fn ($i) => [...$i, 'w' => min($i['w'], $cap)]
+            );
         }
 
         $sumW = $items->sum('w');
+
         if ($sumW <= 0) {
+            PriceIndex::where($keys)
+                ->whereDate('date', $now->toDateString())
+                ->delete();
+
             return null;
         }
 
         $n = $items->count();
-        $avg = $items->sum(fn ($i) => $i['w'] * $i['price']) / $sumW;
-        $std = sqrt($items->sum(fn ($i) => $i['w'] * (($i['price'] - $avg) ** 2)) / $sumW);
+
+        $avg = $items->sum(
+            fn ($i) => $i['w'] * $i['price']
+        ) / $sumW;
+
+        $std = sqrt(
+            $items->sum(
+                fn ($i) => $i['w'] * (($i['price'] - $avg) ** 2)
+            ) / $sumW
+        );
+
         $cv = $avg > 0 ? $std / $avg : 0;
 
         $confidence = $this->confidence($items, $n, $cv);
 
-        $keys = [
-            'product_id' => $product->id,
-            'price_type' => $priceType ?? 'general',
-            'scope_type' => $scopeType,
-            'scope_value' => $scopeValue,
-        ];
+        $prev = PriceIndex::where($keys)
+            ->where('date', '<', $now->toDateString())
+            ->orderByDesc('date')
+            ->first();
 
-        $prev = PriceIndex::where($keys)->where('date', '<', $now->toDateString())->orderByDesc('date')->first();
-        $week = PriceIndex::where($keys)->where('date', '<=', $now->copy()->subDays(7)->toDateString())->orderByDesc('date')->first();
+        $week = PriceIndex::where($keys)
+            ->where('date', '<=', $now->copy()->subDays(7)->toDateString())
+            ->orderByDesc('date')
+            ->first();
 
-        return PriceIndex::updateOrCreate([...$keys, 'date' => $now->toDateString()], [
-            'weighted_avg' => round($avg, 2),
-            'median' => round($this->weightedMedian($items), 2),
-            'min_price' => $items->min('price'),
-            'max_price' => $items->max('price'),
-            'reports_count' => $n,
-            'verified_count' => $items->where('verified', true)->count(),
-            'confidence' => $confidence,
-            'change_daily' => $this->pct($avg, $prev?->weighted_avg),
-            'change_weekly' => $this->pct($avg, $week?->weighted_avg),
-            'computed_at' => $now,
-        ]);
+        return PriceIndex::updateOrCreate(
+            [...$keys, 'date' => $now->toDateString()],
+            [
+                'weighted_avg' => round($avg, 2),
+                'median' => round($this->weightedMedian($items), 2),
+                'min_price' => $items->min('price'),
+                'max_price' => $items->max('price'),
+                'reports_count' => $n,
+                'verified_count' => $items->where('verified', true)->count(),
+                'confidence' => $confidence,
+                'change_daily' => $this->pct($avg, $prev?->weighted_avg),
+                'change_weekly' => $this->pct($avg, $week?->weighted_avg),
+                'computed_at' => $now,
+            ]
+        );
     }
 
-    /** Recalcula al instante los índices afectados por un reporte nuevo. */
     public function recomputeFor(PriceReport $report): void
     {
-        $product = $report->product;
+        $this->recomputeDimensions(
+            (int) $report->product_id,
+            $report->price_type->value,
+            (int) $report->department_id,
+            $report->participant_type->value
+        );
+    }
 
-        foreach ([null, $report->price_type->value] as $type) {
+    public function recomputeDimensions(
+        int $productId,
+        string $priceType,
+        ?int $departmentId = null,
+        ?string $participantType = null
+    ): void {
+        $product = Product::find($productId);
+
+        if (!$product) {
+            return;
+        }
+
+        foreach ([null, $priceType] as $type) {
             $this->compute($product, $type);
-            $this->compute($product, $type, 'department', (string) $report->department_id);
-            $this->compute($product, $type, 'participant', $report->participant_type->value);
+
+            if ($departmentId !== null) {
+                $this->compute(
+                    $product,
+                    $type,
+                    'department',
+                    (string) $departmentId
+                );
+            }
+
+            if ($participantType !== null && $participantType !== '') {
+                $this->compute(
+                    $product,
+                    $type,
+                    'participant',
+                    $participantType
+                );
+            }
         }
     }
 
@@ -116,13 +191,25 @@ class IndexService
         $window = config('agrodata.index.window_days');
 
         $volume = min(1, $n / $c['volume_target']) * $c['volume'];
-        $verified = ($items->where('verified', true)->count() / $n) * $c['verified'];
+
+        $verified = (
+            $items->where('verified', true)->count() / $n
+        ) * $c['verified'];
+
         $dispersion = max(0, 1 - ($cv / 0.25)) * $c['dispersion'];
-        $recency = max(0, 1 - ($items->avg('age') / $window)) * $c['recency'];
 
-        $score = (int) round($volume + $verified + $dispersion + $recency);
+        $recency = max(
+            0,
+            1 - ($items->avg('age') / $window)
+        ) * $c['recency'];
 
-        return $n < 3 ? min($score, config('agrodata.index.limited_cap')) : min($score, 100);
+        $score = (int) round(
+            $volume + $verified + $dispersion + $recency
+        );
+
+        return $n < 3
+            ? min($score, config('agrodata.index.limited_cap'))
+            : min($score, 100);
     }
 
     private function weightedMedian(Collection $items): float
@@ -133,6 +220,7 @@ class IndexService
 
         foreach ($sorted as $i) {
             $acc += $i['w'];
+
             if ($acc >= $half) {
                 return $i['price'];
             }
@@ -143,6 +231,8 @@ class IndexService
 
     private function pct(float $new, ?float $old): ?float
     {
-        return $old ? round((($new - $old) / $old) * 100, 2) : null;
+        return $old
+            ? round((($new - $old) / $old) * 100, 2)
+            : null;
     }
 }
